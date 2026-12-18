@@ -190,8 +190,28 @@ describe('Create an ID', () => {
     expect(result).not.toMatch(/[!$'()*+,;=:]/);
   });
 
+  test('It should throw an error when using a zero ID length', () => {
+    expect(() => id.create(0)).toThrowError(
+      'ID length must be a positive integer'
+    );
+  });
+
+  test('It should throw an error when using a non-integer ID length', () => {
+    expect(() => id.create(2.5)).toThrowError(
+      'ID length must be a positive integer'
+    );
+    expect(() => id.create(Number.NaN)).toThrowError(
+      'ID length must be a positive integer'
+    );
+    expect(() => id.create(Number.POSITIVE_INFINITY)).toThrowError(
+      'ID length must be a positive integer'
+    );
+  });
+
   test('It should throw an error if using a negative ID length', () => {
-    expect(() => id.create(-10)).toThrowError();
+    expect(() => id.create(-10)).toThrowError(
+      'ID length must be a positive integer'
+    );
   });
 
   test('It should throw an error if using an unknown ID style', () => {
@@ -282,9 +302,15 @@ describe('Character sets', () => {
 });
 
 describe('Edge cases', () => {
-  test('It should handle zero length', () => {
-    const result = id.create(0);
-    expect(result).toHaveLength(16);
+  test('It should reject a zero length in configurations', () => {
+    expect(() => id.add({ name: 'zero-config', length: 0 })).toThrowError(
+      'ID length must be a positive integer'
+    );
+  });
+
+  test('It should fall back to the options key as the configuration name', () => {
+    const id = new MikroID({ 'keyed-config': { length: 8 } });
+    expect(id.custom('keyed-config')).toHaveLength(8);
   });
 
   test('It should handle very large lengths', () => {

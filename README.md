@@ -182,7 +182,7 @@ Adds a new ID configuration to the options collection.
 ##### remove
 
 ```typescript
-remove(config: IdConfiguration): void
+remove(config: Partial<IdConfiguration> & { name: string }): void
 ```
 
 Removes an existing ID configuration from the options collection.
@@ -204,26 +204,26 @@ Creates a new ID using a named configuration.
 All types are exported.
 
 ```typescript
-type IdStyle = 'alphanumeric' | 'extended';
+type IdStyle = 'alphanumeric' | 'extended' | 'hex';
 
 type IdConfiguration = {
   name: string;
   length: number;
   onlyLowerCase: boolean;
-  style?: IdStyle;
-  urlSafe?: boolean;
+  style: IdStyle;
+  urlSafe: boolean;
 };
 
 type IdConfigurationOptions = Partial<IdConfiguration>;
 
 type MikroIDOptions = {
-  [name: string]: IdConfiguration;
+  [name: string]: IdConfigurationOptions;
 };
 ```
 
 ## Security
 
-MikroID uses cryptographically secure random generation via the Node.js `crypto` module.
+MikroID uses cryptographically secure random generation (`crypto.getRandomValues` / Node.js `crypto` module) with unbiased rejection sampling, so every character in the alphabet has an equal probability of being selected. Lengths must be positive integers; invalid configurations are rejected eagerly instead of generating biased output.
 
 ## Comparison with similar libraries
 

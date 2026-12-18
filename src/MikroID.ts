@@ -7,6 +7,8 @@ import type {
   MikroIDOptions
 } from './interfaces';
 
+const STYLES: readonly IdStyle[] = ['alphanumeric', 'extended', 'hex'];
+
 /**
  * @description MikroID generates unique, customizable identifiers
  * for your applications with cryptographically secure randomness.
@@ -15,7 +17,7 @@ import type {
  * than UUID v4 and NanoID.
  */
 export class MikroID {
-  private options: MikroIDOptions;
+  private options: Record<string, IdConfiguration>;
   private readonly defaultLength = 16;
   private readonly defaultOnlyLowerCase = false;
   private readonly defaultStyle: IdStyle = 'extended';
@@ -26,7 +28,8 @@ export class MikroID {
 
     if (options) {
       for (const [name, config] of Object.entries(options)) {
-        this.options[name] = this.generateConfig(config);
+        // Fall back to the options key as the configuration name if not provided
+        this.options[name] = this.generateConfig({ name, ...config });
       }
     }
   }
@@ -38,16 +41,14 @@ export class MikroID {
   public add(config: IdConfigurationOptions) {
     if (!config?.name) throw new Error('Missing name for the ID configuration');
 
-    const cleanConfig = this.generateConfig(config);
-
-    this.options[config.name] = cleanConfig;
+    this.options[config.name] = this.generateConfig(config);
   }
 
   /**
    * @description Removes an existing ID configuration from the options collection.
    * Use this to clean up configurations that are no longer needed.
    */
-  public remove(config: IdConfiguration) {
+  public remove(config: Partial<IdConfiguration> & { name: string }) {
     if (!config?.name) throw new Error('Missing name for the ID configuration');
     delete this.options[config.name];
   }
@@ -97,21 +98,43 @@ export class MikroID {
    * const id = new MikroID().custom('my-custom-id'); // ID created using 'my-custom-id' configuration
    */
   public custom(name: string): string {
-    if (this.options[name]) return this.generateId(this.options[name]);
+    const config = this.options[name];
+    if (config) return this.generateId(config);
     throw new Error(`No configuration found with name: ${name}`);
   }
 
   /**
    * @description Generate a cleaned, ready-to-use configuration.
    */
-  private generateConfig(options: Record<string, any>) {
-    return {
-      name: options?.name || '',
-      length: options?.length || this.defaultLength,
+  private generateConfig(options?: IdConfigurationOptions): IdConfiguration {
+    const config: IdConfiguration = {
+      name: options?.name ?? '',
+      length: options?.length ?? this.defaultLength,
       onlyLowerCase: options?.onlyLowerCase ?? this.defaultOnlyLowerCase,
-      style: options?.style || this.defaultStyle,
+      style: options?.style ?? this.defaultStyle,
       urlSafe: options?.urlSafe ?? this.defaultUrlSafe
     };
+
+    if (!Number.isInteger(config.length) || config.length < 1) {
+      throw new Error(
+        `ID length must be a positive integer, but got: ${options?.length}`
+      );
+    }
+
+    this.assertValidStyle(config.style);
+
+    return config;
+  }
+
+  /**
+   * @description Validates that the given style is a known ID style.
+   */
+  private assertValidStyle(style: IdStyle) {
+    if (!STYLES.includes(style)) {
+      throw new Error(
+        `Unknown ID style "${style}". Must be one of "extended" (default), "alphanumeric", or "hex".`
+      );
+    }
   }
 
   /**
@@ -123,42 +146,32 @@ export class MikroID {
     urlSafe: boolean
   ): string {
     if (style === 'hex')
-      return onlyLowerCase ? '0123456789abcdef' : '0123456789ABCDEFabcdef';
+      return onlyLowerCase ? '0123456789abcdef' : '0123456789abcdefABCDEF';
 
     if (style === 'alphanumeric')
       return onlyLowerCase
         ? 'abcdefghijklmnopqrstuvwxyz0123456789'
         : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-    if (style === 'extended') {
-      if (urlSafe)
-        return onlyLowerCase
-          ? 'abcdefghijklmnopqrstuvwxyz0123456789-._~'
-          : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-
-      return onlyLowerCase
-        ? 'abcdefghijklmnopqrstuvwxyz0123456789-._~!$()*+,;=:'
-        : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$()*+,;=:';
-    }
-
-    throw new Error(
-      `Unknown ID style "${style} provided. Must be one of "extended" (default), "alphanumeric", or "hex".`
-    );
+    // Styles are validated in generateConfig, so 'extended' is the only remaining option
+    const base = onlyLowerCase
+      ? 'abcdefghijklmnopqrstuvwxyz0123456789'
+      : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return urlSafe ? `${base}-._~` : `${base}-._~!$()*+,;=:`;
   }
 
   /**
    * @description Generates an ID using the specified configuration.
-   * Uses cryptographically secure random generation.
+   * Uses cryptographically secure random generation with rejection sampling
+   * to guarantee a uniform distribution over the character set.
    */
-  private generateId(options: IdConfiguration): string {
-    const { length, onlyLowerCase, style, urlSafe } = options;
+  private generateId(config: IdConfiguration): string {
+    const { length, onlyLowerCase, style, urlSafe } = config;
 
-    if (length < 0 || length === 0)
-      throw new Error('ID length cannot be negative');
+    const characters = this.getCharacterSet(style, onlyLowerCase, urlSafe);
 
-    const characters = this.getCharacterSet(style!, onlyLowerCase, urlSafe!);
-
-    const mask = (2 << (Math.log(characters.length - 1) / Math.LN2)) - 1;
+    // Smallest power of two >= characters.length, minus one, to make a bitmask
+    const mask = (1 << Math.ceil(Math.log2(characters.length))) - 1;
     const step = Math.ceil((1.6 * mask * length) / characters.length);
 
     let id = '';

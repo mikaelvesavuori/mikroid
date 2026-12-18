@@ -1,13 +1,13 @@
 export type MikroIDOptions = {
-  [name: string]: IdConfiguration;
+  [name: string]: IdConfigurationOptions;
 };
 
 export type IdConfiguration = {
   name: string;
   length: number;
   onlyLowerCase: boolean;
-  style?: IdStyle;
-  urlSafe?: boolean;
+  style: IdStyle;
+  urlSafe: boolean;
 };
 
 export type IdConfigurationOptions = Partial<IdConfiguration>;
